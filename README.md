@@ -1,0 +1,184 @@
+# nano-g431
+
+A Nano-format STM32G431CBU6 development board: Cortex-M4F at 170 MHz, 128 KB flash, 32 KB RAM, three
+op-amps, USB-C on the chip's own USB, CAN-FD on the header, TPS54202 buck from VIN, the classic Nano pinout.
+43.18 × 17.78 mm, four layers, parts on both sides. It is meant for motor control.
+
+**This is a 3.3 V board.** A0 to A3, A6, A7, RESET, A5 and D12 take 3.3 V at most. The other pins take 5 V
+only while the board is powered. Read [5 V signals](#5-v-signals) before plugging it into a 5 V carrier.
+
+**Board:** KiCad project in [`hardware/`](hardware/) · details in [`grain.yaml`](grain.yaml)
+
+## Status
+
+- Revision: r1, placed, **not routed**, not ordered. ERC has no findings. DRC with schematic
+  parity has 152 unconnected items, as expected, and 8 warnings: 7 for J1's, J2's and J3's silkscreen at the board
+  edge, and 1 for U1's footprint, edited on purpose (see [Placement](#placement)).
+- No firmware has run on this design. The boot sequence below comes from the manuals and is untested.
+
+## Pin map
+
+Checked against DS12589 Rev 6, tables 12 and 13.
+
+| Nano pin | Port | U1 pin | Function | Timer | 5 V while powered |
+| --- | --- | --- | --- | --- | --- |
+| D0 / RX | PC11 | 40 | USART3 RX | TIM8_CH2N | yes |
+| D1 / TX | PC10 | 39 | USART3 TX | TIM8_CH1N | yes |
+| D2 | PB11 | 24 | ADC12_IN14 | TIM2_CH4 | yes |
+| D3 | PA8 | 30 | | **TIM1_CH1** | yes |
+| D4 | PB8 | 46 | FDCAN1 RX, BOOT0 | TIM8_CH2, TIM4_CH3 | yes |
+| D5 | PB9 | 47 | FDCAN1 TX | TIM8_CH3, TIM4_CH4 | yes |
+| D6 | PA9 | 31 | | **TIM1_CH2** | yes |
+| D7 | PB12 | 25 | TIM1 break input, ADC1_IN11 | no PWM | yes |
+| D8 | PB15 | 28 | ADC2_IN15 | TIM1_CH3N, TIM15_CH2 | yes |
+| D9 | PC6 | 29 | | TIM8_CH1, TIM3_CH1 | yes |
+| D10 / SS | PA10 | 32 | chip select, by software | **TIM1_CH3** | yes |
+| D11 / MOSI | PB5 | 43 | SPI1 MOSI | TIM8_CH3N, TIM3_CH2 | yes |
+| D12 / MISO | PB4 | 42 | SPI1 MISO | TIM8_CH2N, TIM3_CH1 | **no** |
+| D13 / SCK, LED L | PB3 | 41 | SPI1 SCK | TIM8_CH1N, TIM2_CH2 | yes |
+| A0 | PA4 | 12 | ADC2_IN17, **DAC1_OUT1** | TIM3_CH2 | **no** |
+| A1 | PA1 | 9 | ADC12_IN2, OPAMP1 and 3 VINP, COMP1 INP | TIM2_CH2 | **no** |
+| A2 | PA3 | 11 | ADC1_IN4, OPAMP1 VINP, COMP2 INP | TIM2_CH4 | **no** |
+| A3 | PA0 | 8 | ADC12_IN1 | TIM2_CH1 | **no** |
+| A4 / SDA | PB7 | 45 | I2C1 SDA | TIM4_CH2 | yes |
+| A5 / SCL | PA15 | 38 | I2C1 SCL | TIM2_CH1 | **no** |
+| A6 | PA7 | 15 | ADC2_IN4, OPAMP1 and 2 VINP, COMP2 INP | TIM1_CH1N | **no** |
+| A7 | PB0 | 17 | ADC1_IN15, OPAMP2 and 3 VINP, COMP4 INP | TIM1_CH2N | **no** |
+| RESET (both) | PG10 | 7 | NRST, active low | | **no** |
+| AREF | | | 3.3 V output, see [AREF](#aref) | | tolerated |
+
+- D3, D5, D6, D9 and D10 use five different channels: TIM1_CH1, TIM8_CH3 or TIM4_CH4, TIM1_CH2, TIM8_CH1,
+  TIM1_CH3. So D3, D6 and D10 are the three phases of one advanced timer.
+- Six-step or FOC with hardware dead time: D3, D6, D10 high side, A6, A7, D8 low side, D7 the fault input. CAN
+  (D4, D5), SPI and I2C stay free, and A1 (OPAMP3) and A2 (OPAMP1) sense two phases.
+- With a gate driver that takes three PWMs, three shunts go to A1 (OPAMP1), A6 (OPAMP2) and A7 (OPAMP3), each also on
+  a comparator that can trip TIM1. The op-amps reach the ADCs inside the chip and use its internal gain.
+- A second bridge on TIM8, if SPI and CAN are not used: D9, D4, D5 and D13, D12, D11.
+- PC13 reads the BOOT button. PA2, PA5, PA6, PB1, PB2, PB6, PB10, PB13, PB14, PC4, PC14 and PC15 are not
+  brought out.
+
+### As a Slice Interface 2 module
+
+Against the draft's Nano site (MCU-1): I2C1 on A4/A5, SLOT_ID on A3 (ADC), BUS_EN on D2, WS2812 on D9 (TIM8_CH1,
+which has DMA). TIM1 stays on D3, D6 and D10, so three-phase PWM needs a slice without SYNC (D3) and INT_N (D6). The
+draft leaves D4 and D5 unconnected, so CAN is not available there. Pull SLOT_ID up to the 3V3 pin, not AREF.
+
+## 5 V signals
+
+DS12589 tables 14 and 17. The board adds no level shifting or clamps.
+
+| Pins | Powered | Board off (VDD = 0) |
+| --- | --- | --- |
+| FT: D0 to D11, D13, A4, A5 | 5.5 V | 3.6 V, absolute maximum 4.0 V |
+| FT_c: D12 | 5.0 V, absolute maximum 5.5 V | the same |
+| TT: A0 to A3, A6, A7 | VDD + 0.3 V, absolute maximum 4.0 V | 0.3 V, absolute maximum 4.0 V |
+| NRST: RESET | 3.3 V, absolute maximum 4.0 V | absolute maximum 4.0 V |
+
+- Above VDD + 0.3 V a pin's internal pull-up and pull-down must be off. After reset the chip turns on pull-ups on
+  PA15 (A5) and PB4 (D12), its JTAG pins, until firmware sets the pins up. So a 5 V pull-up on SCL is out of
+  specification at every reset. **Pull the I2C bus up to 3.3 V.**
+- The board off with 5 V still on a pin is over the maximum for every pin but D12.
+- 3.3 V on an FT pin with the board off is inside the limits, so an I2C bus at 3.3 V may stay powered.
+
+## Boot and programming
+
+USB-C goes to the chip's own USB (full speed), with ST's DFU bootloader in ROM. SWD is on three pads on top: `CLK`,
+`DIO` and `GND`. Centres in mm from the board's top-left corner (the USB end, J2 along the top): (9.0, 4.0),
+(12.4, 4.0) and (10.7, 5.1).
+
+D4 is PB8, which is also BOOT0. The option bytes decide who picks the boot memory (RM0440 table 5):
+
+| nSWBOOT0 | nBOOT0 | Boots |
+| --- | --- | --- |
+| 1 | any | from the pin: PB8 low the application, high the bootloader |
+| 0 | 1 | the application, whatever PB8 does |
+
+The factory value is 0xFFEFF8AA: both are 1, so **a new chip follows the pin**. An idle CAN transceiver holds D4 high,
+and the board would start the bootloader at every reset until nSWBOOT0 is cleared. The chip has no check for empty
+flash: with nSWBOOT0 at 0 and blank flash it does not reach the bootloader.
+
+**First time:**
+
+1. Take the board off its carrier. Connect USB. Hold BOOT (SW2), press and release RESET (SW1), release BOOT.
+   It appears as a DFU device.
+2. Flash the application.
+3. Only for a board that will have CAN, or any pull-up, on D4: clear nSWBOOT0 and leave nBOOT0 at 1, for example
+   `STM32_Programmer_CLI -c port=USB1 -ob nSWBOOT0=0 nBOOT0=1`.
+
+**Later:**
+
+- nSWBOOT0 still 1: BOOT and RESET, as above.
+- nSWBOOT0 at 0: the chip no longer looks at the button, so the firmware must. BOOT also drives PC13 high.
+  At the start of `main`, set PC13 to input with pull-down. If it reads high, set nSWBOOT0 to 1 and launch the
+  option bytes (OBL_LAUNCH): the chip resets, reads BOOT0 high while the button is held, and starts DFU. Setting the
+  option back first, rather than jumping to the ROM, means an interrupted download can be retried with the
+  button. The application clears nSWBOOT0 again at its next start.
+- **Without that code, or with a broken application, a board with nSWBOOT0 at 0 is reachable only over SWD.**
+
+The button reaches PB8 through D5 (diode) and R15 (1k). R18 (220k) holds PB8 low, weakly enough that D4 works with an
+internal pull-up. D5 keeps D4 from driving PC13.
+
+**Remove motor power before DFU.** The bootloader drives D1 and D6 high as UART outputs, and pulls up
+D0, D3, D10 and A2 (AN2606 table 116). D6 is a TIM1 phase.
+
+## Chip notes
+
+- **JTAG pins.** A5 and D12 have a pull-up of about 40k from reset until firmware sets them up. D13 floats. That
+  does no harm to an I2C bus at 3.3 V or an SPI bus.
+- **USB-PD pull-downs.** After reset, a high level on D10 (PA10) puts 5.1k from D12 (PB4) to ground, and D6 (PA9) does
+  the same to PB6, which is not connected. Firmware should set UCPD1_DBDIS in PWR_CR3 first thing.
+- **Clocks.** USB runs from HSI48, trimmed by USB itself (CRS). The 12 MHz crystal is for CAN: HSI16 is -0.75/+0.5 % at
+  30 °C, and moves another ±1 % from 0 to 85 °C. CAN allows 1.58 % at best, at 125 kbit/s or less, and CAN-FD
+  less. 12 MHz / 3 × 85 / 2 gives 170 MHz, which divides to 1, 2 and 5 Mbit/s exactly.
+- Y1 has no series resistor. With 50 Ω ESR and C0 taken as 3 pF its critical gm is 0.19 mA/V
+  against the 1.5 mA/V limit; 1k in series would make it 4. I have not checked its drive level.
+
+### AREF
+
+VREF+ is tied to VDDA on the board. The AREF pin shows it through R10 (10k), so it is an output for sensing, not an
+input. A capacitor there is harmless, and 5 V there pushes 0.17 mA into the 3.3 V rail. **Never enable VREFBUF, and
+never clear HIZ in VREFBUF_CSR:** either would drive VREF+ against the supply.
+
+## Power
+
+VIN, USB and the 5 V rail are nano-2354b's, same circuit and values.
+
+- VIN 7 to 21 V: U3 (TPS54202H) makes +5V. D4 clamps hot-plug ringing. There is no reverse-polarity protection.
+- USB: VBUS through F1 (500 mA PTC) and D2 (Schottky) to +5V.
+- The 5V header pin is the +5V rail: an output on USB or VIN, and a carrier can feed it instead.
+- U4 (AP2112K-3.3) makes +3.3V for the chip and the 3V3 pin. Plan on about 250 mA in total.
+- VDDA is +3.3V through FB1.
+
+## Placement
+
+- U1 is turned so that its USB pins are at the USB end and its analog pins face the analog header.
+- C23, C25, C31 and C34 are beside their pins on U1's side. C24 (pin 35), C26 (VBAT) and the bulk C22 are on the back,
+  so that D4 and D5 can leave U1.
+- U1's ground pad has room for 13 vias of 0.5 mm in a cross. Its paste is four 2.2 mm windows instead of KiCad's
+  sixteen, so that no via is in paste. Keep the edit when updating footprints.
+- Will it route? A trial autoroute of every net except GND, +3.3V and +5V, on F, B and In2, left one connection
+  open, A7. It used 41 vias. It put 79 track segments on In2, which should mostly be power, and it did not place the
+  power vias or pours. I read that as routable by hand, with the space left of U1 the tight part.
+- HSE_OUT has to pass under C35 and between Y1's pads.
+
+## Bill of materials
+
+The schematic is the BOM. Each fitted part carries `Manufacturer`, `MPN` and `LCSC`: a JLC part number, or `hand` for
+the two pin headers. `just bom` writes `build/bom.csv`. JLC parts sit on both sides: a two-sided Standard assembly.
+
+## Before ordering
+
+- [ ] Review the placement, then route.
+- [ ] JLC placement rows in bread-infra for C529356, C25767, C76884, C20625731, C23733 and C1548. A trial on 2026-12-23
+      aligned the first three: C529356 needs 270 degrees, pin 1 confirmed; the others 0.
+- [ ] Pre-fab checklist in bread-infra's
+      [jlc-ordering.md](https://github.com/feastorg/bread-infra/blob/main/docs/jlc-ordering.md#pre-fab-checklist).
+
+## References
+
+- [DS12589](https://www.st.com/resource/en/datasheet/stm32g431cb.pdf), STM32G431 datasheet, Rev 6
+- RM0440 Rev 9, reference manual · AN2606 Rev 71, bootloader · AN5093 Rev 2, hardware · ES0431 Rev 10, errata
+
+## License
+
+Hardware under CERN-OHL-S-2.0, software under GPL-3.0-or-later: see [LICENSING.md](LICENSING.md).
