@@ -113,13 +113,27 @@ flash: with nSWBOOT0 at 0 and blank flash it does not reach the bootloader.
   option bytes (OBL_LAUNCH): the chip resets, reads BOOT0 high while the button is held, and starts DFU. Setting the
   option back first, rather than jumping to the ROM, means an interrupted download can be retried with the
   button. The application clears nSWBOOT0 again at its next start.
+- With CAN connected, that next start does not come by itself: D4 is high, so RESET returns to the bootloader. Finish
+  the update with `-ob nSWBOOT0=0 nBOOT0=1`, or with the programmer's start command, or take the board off the
+  carrier first.
 - **Without that code, or with a broken application, a board with nSWBOOT0 at 0 is reachable only over SWD.**
 
 The button reaches PB8 through D5 (diode) and R15 (1k). R18 (220k) holds PB8 low, weakly enough that D4 works with an
 internal pull-up. D5 keeps D4 from driving PC13.
 
-**Remove motor power before DFU.** The bootloader drives D1 and D6 high as UART outputs, and pulls up
-D0, D3, D10 and A2 (AN2606 table 116). D6 is a TIM1 phase.
+### Motor carriers: the bootloader can start by itself
+
+While nSWBOOT0 is 1 and D4 is high, every reset and every power-up enters the bootloader. An idle CAN transceiver
+holds D4 high, so this happens on a new board, and again after an interrupted update. The bootloader drives D1 and D6
+high as UART outputs, and pulls up D0, D3, D10 and A2 (AN2606 table 116). D6 is a TIM1 phase: **one high side can stay
+on with no firmware running.** So:
+
+- The gate driver's enable must be pulled low on the carrier, and driven from D9 (PC6) or D2 (PB11), which the
+  bootloader leaves alone. A driver that is always enabled is not safe with this board.
+- Do not apply motor power until nSWBOOT0 has been cleared and read back.
+- Remove motor power before an update.
+- D12 (PB4) has a 25 to 55 kΩ pull-up from reset. If it drives a low side (TIM8_CH2N), give that gate a pull-down
+  strong enough to win.
 
 ## Chip notes
 
@@ -147,11 +161,22 @@ never clear HIZ in VREFBUF_CSR:** either would drive VREF+ against the supply.
 
 VIN, USB and the 5 V rail are nano-2354b's, same circuit and values.
 
-- VIN 7 to 21 V: U3 (TPS54202H) makes +5V. D4 clamps hot-plug ringing. There is no reverse-polarity protection.
+- VIN 7 to 18 V: U3 (TPS54202H) makes +5V. D4 (SMAJ18A) clamps hot-plug ringing. There is no reverse-polarity
+  protection.
+- **Plugging in a live supply:** up to 18 V. With about 1 m of cable, the ringing on the ceramic input caps peaks near 19 V
+  from 12 V and 28 V from 18 V (my estimate, not measured), against U3's 30 V absolute maximum (TI SLVSDG7A 6.1).
 - USB: VBUS through F1 (500 mA PTC) and D2 (Schottky) to +5V.
 - The 5V header pin is the +5V rail: an output on USB or VIN, and a carrier can feed it instead.
-- U4 (AP2112K-3.3) makes +3.3V for the chip and the 3V3 pin. Plan on about 250 mA in total.
+  Then U3's high-side body diode puts about 4 V on the VIN pin: anything the carrier hangs on VIN draws through it.
+- U4 (AP2112K-3.3) makes +3.3V for the chip and the 3V3 pin. Plan on about 250 mA in total: a rise of about 78 °C at
+  184 °C/W with no copper, so less than that above a 45 °C ambient.
 - VDDA is +3.3V through FB1.
+
+## Current sensing
+
+- The comparators' input offset is -20 to +3 mV (ES0431 2.6.1). That is large against a shunt voltage: amplify first.
+- A2 (PA3) is also OPAMP1's inverting input. Fast edges there disturb the amplifier's gain mode (ES0431 2.7.1), so keep
+  A2 quiet when OPAMP1 is in use.
 
 ## Layout
 
