@@ -211,8 +211,7 @@ the two pin headers. `just bom` writes `build/bom.csv`. JLC parts sit on both si
 
 - [ ] Pre-fab checklist in bread-infra's
       [jlc-ordering.md](https://github.com/feastorg/bread-infra/blob/main/docs/jlc-ordering.md#pre-fab-checklist).
-- [ ] JLC placement rows in bread-infra for C529356, C25767 and C76884. A trial on 2026-12-23 aligned them: C529356
-      needs 270 degrees with pin 1 confirmed, the other two 0.
+- [x] JLC placement rows in bread-infra (v1.21.14): U1 at 270 degrees with pin 1 confirmed, the other new parts at 0.
 - [ ] In JLC's placement preview, check D2 first, then D1 and D3. JLC's symbol for D2 calls the large pad the anode, and
       its silkscreen marks the small one. Vishay's drawing (88915) has the cathode band at the large terminal, which is
       our +5V pad. The LEDs' pads are numbered the other way round, but JLC's cathode mark lands on our cathode.
