@@ -58,13 +58,13 @@ hardware:
       reason: *two_sided
     - item: "jlc_side:C26"
       reason: *two_sided
+    - item: "jlc_side:C32"
+      reason: *two_sided
+    - item: "jlc_side:C33"
+      reason: *two_sided
     - item: "jlc_side:D2"
       reason: *two_sided
-    - item: "jlc_side:F1"
-      reason: *two_sided
-    - item: "jlc_side:R1"
-      reason: *two_sided
-    - item: "jlc_side:R2"
+    - item: "jlc_side:FB1"
       reason: *two_sided
     - item: "jlc_side:R3"
       reason: *two_sided
@@ -75,6 +75,8 @@ hardware:
     - item: "jlc_side:R6"
       reason: *two_sided
     - item: "jlc_side:R7"
+      reason: *two_sided
+    - item: "jlc_side:R10"
       reason: *two_sided
     - item: "jlc_side:U2"
       reason: *two_sided

@@ -11,9 +11,9 @@ only while the board is powered. Read [5 V signals](#5-v-signals) before pluggin
 
 ## Status
 
-- Revision: r1, placed, **not routed**, not ordered. ERC has no findings. DRC with schematic
-  parity has 152 unconnected items, as expected, and 8 warnings: 7 for J1's, J2's and J3's silkscreen at the board
-  edge, and 1 for U1's footprint, edited on purpose (see [Placement](#placement)).
+- Revision: r1, routed, not ordered. ERC has no findings. DRC with schematic parity has no errors and no
+  unconnected items, with 8 warnings: 7 for J1's, J2's and J3's silkscreen at the board edge, and 1 for U1's
+  footprint, edited on purpose (see [Layout](#layout)). The longest source stamp gives the same result.
 - No firmware has run on this design. The boot sequence below comes from the manuals and is untested.
 
 ## Pin map
@@ -83,8 +83,8 @@ DS12589 tables 14 and 17. The board adds no level shifting or clamps.
 ## Boot and programming
 
 USB-C goes to the chip's own USB (full speed), with ST's DFU bootloader in ROM. SWD is on three pads on top: `CLK`,
-`DIO` and `GND`. Centres in mm from the board's top-left corner (the USB end, J2 along the top): (9.0, 4.0),
-(12.4, 4.0) and (10.7, 5.1).
+`DIO` and `GND`. Centres in mm from the board's top-left corner (the USB end, J2 along the top): (11.1, 6.05),
+(11.1, 4.05) and (11.08, 12.7).
 
 D4 is PB8, which is also BOOT0. The option bytes decide who picks the boot memory (RM0440 table 5):
 
@@ -131,7 +131,11 @@ D0, D3, D10 and A2 (AN2606 table 116). D6 is a TIM1 phase.
   30 °C, and moves another ±1 % from 0 to 85 °C. CAN allows 1.58 % at best, at 125 kbit/s or less, and CAN-FD
   less. 12 MHz / 3 × 85 / 2 gives 170 MHz, which divides to 1, 2 and 5 Mbit/s exactly.
 - Y1 has no series resistor. With 50 Ω ESR and C0 taken as 3 pF its critical gm is 0.19 mA/V
-  against the 1.5 mA/V limit; 1k in series would make it 4. I have not checked its drive level.
+  against the 1.5 mA/V limit; 1k in series would make it 4. Its drive level is at most 155 µW with 50 Ω, a
+  full 3.3 V swing on HSE_IN and 20 pF on each side (AN2867 3.5.2), against Abracon's 200 µW maximum. If the 50 Ω
+  is the crystal's motional resistance, that bound is 262 µW. No resistor that the gm limit allows (340 Ω) brings that
+  under 200, but 12 pF for C35 and C36 would bring it to 189 µW. Measure the swing on HSE_IN on the first board:
+  up to 2.8 V peak to peak is safe either way.
 
 ### AREF
 
@@ -149,17 +153,29 @@ VIN, USB and the 5 V rail are nano-2354b's, same circuit and values.
 - U4 (AP2112K-3.3) makes +3.3V for the chip and the 3V3 pin. Plan on about 250 mA in total.
 - VDDA is +3.3V through FB1.
 
-## Placement
+## Layout
 
-- U1 is turned so that its USB pins are at the USB end and its analog pins face the analog header.
-- C23, C25, C31 and C34 are beside their pins on U1's side. C24 (pin 35), C26 (VBAT) and the bulk C22 are on the back,
-  so that D4 and D5 can leave U1.
-- U1's ground pad has room for 13 vias of 0.5 mm in a cross. Its paste is four 2.2 mm windows instead of KiCad's
-  sixteen, so that no via is in paste. Keep the edit when updating footprints.
-- Will it route? A trial autoroute of every net except GND, +3.3V and +5V, on F, B and In2, left one connection
-  open, A7. It used 41 vias. It put 79 track segments on In2, which should mostly be power, and it did not place the
-  power vias or pours. I read that as routable by hand, with the space left of U1 the tight part.
-- HSE_OUT has to pass under C35 and between Y1's pads.
+- Four layers: F signals and a GND pour, In1 solid GND with no tracks, In2 +3.3V, +5V, VIN and GND pours, B signals
+  with +5V, VIN, VUSB, +3.3V and GND pours. Tracks and clearances are 0.15 mm or more; all 139 vias are 0.5 mm with a
+  0.3 mm hole, 0.15 mm or more from any pad that takes paste.
+- The pours join SMD pads solid and through-hole pads through thermal reliefs, so the headers hand-solder.
+- U1 is turned so that its USB pins are at the USB end and its analog pins face the analog header. Its ground pad has 9
+  vias in a cross. Its paste is four 2.2 mm windows instead of KiCad's sixteen, so that no via is in paste. Keep the edit
+  when updating footprints.
+- In2 also carries the USB pair, D8, SDA, SCL, AREF and a 3 mm hop of D13. None of them splits a supply pour.
+- +5V goes from D2 to U4 on B, through three vias into a band on In2 along the analog header, and to L1 and
+  the 5V pin. It is 0.5 mm at its narrowest, at U4. The buck's own output joins L1 to C13 to C15 through five vias.
+- +3.3V leaves U4 through three vias into In2. Pins 23 and 35 each have their own via beside them; pins 1 and 48 are fed
+  on F from U4's vias. The 3V3 pin has its own 0.6 mm run on B.
+- VDDA: FB1, C33, C32 and R10 are on B under C34 and C31. One via, between U1 and those two, feeds pins 20 and 21.
+- C23, C25, C31 and C34 are beside their pins on U1's side. C24 (pin 35), C26 (VBAT) and C22 are on B.
+- USB: U2 (ESD) is under J1's contacts. The pair runs together on In2 from U2 to pins 33 and 34, with In1's GND unbroken
+  over it. 20 mm for D+ and 24 mm for D-; at 12 Mbit/s the difference does not matter.
+- Crystal: HSE_IN is 3 mm and HSE_OUT 8 mm, which passes under C35 and between Y1's pads. GND is poured round both, and
+  no signal runs under Y1.
+- A1, A2, A6 and A7 stay 4.5 mm or more from D3, D6 and D10 and 8 mm from the buck's SW. VDDA stays 3.1 and 12 mm away.
+- Buck (TI SLVSDG7A section 10): nano-2354b's placement and copper. U3 and its input caps on B, L1 on F over U3's edge,
+  SW through two vias.
 
 ## Bill of materials
 
@@ -168,11 +184,14 @@ the two pin headers. `just bom` writes `build/bom.csv`. JLC parts sit on both si
 
 ## Before ordering
 
-- [ ] Review the placement, then route.
-- [ ] JLC placement rows in bread-infra for C529356, C25767, C76884, C20625731, C23733 and C1548. A trial on 2026-12-23
-      aligned the first three: C529356 needs 270 degrees, pin 1 confirmed; the others 0.
 - [ ] Pre-fab checklist in bread-infra's
       [jlc-ordering.md](https://github.com/feastorg/bread-infra/blob/main/docs/jlc-ordering.md#pre-fab-checklist).
+- [ ] JLC placement rows in bread-infra for C529356, C25767 and C76884. A trial on 2026-12-23 aligned them: C529356
+      needs 270 degrees with pin 1 confirmed, the other two 0.
+- [ ] In JLC's placement preview, check D2 first, then D1 and D3. JLC's symbol for D2 calls the large pad the anode, and
+      its silkscreen marks the small one. Vishay's drawing (88915) has the cathode band at the large terminal, which is
+      our +5V pad. The LEDs' pads are numbered the other way round, but JLC's cathode mark lands on our cathode.
+- [ ] The startup code for boards with CAN on D4: see [Boot and programming](#boot-and-programming).
 
 ## References
 
