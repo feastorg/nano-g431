@@ -36,11 +36,6 @@ const uint32_t analogInputPin[] = {14, 15, 16, 17, 18, 19, 20, 21};
 // so that USB still works and the test program can say so.
 extern "C" void SystemClock_Config(void)
 {
-  // After a DFU upload the ROM jumps to the application without a reset, and may
-  // leave the PLL running. Not done otherwise: it clears the reset flags.
-  if (__HAL_RCC_GET_SYSCLK_SOURCE() != RCC_SYSCLKSOURCE_STATUS_HSI) {
-    HAL_RCC_DeInit();
-  }
   HAL_PWREx_ControlVoltageScaling(PWR_REGULATOR_VOLTAGE_SCALE1_BOOST);
 
   RCC_OscInitTypeDef osc = {};

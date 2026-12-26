@@ -7,9 +7,10 @@
 // the clock setup, so a sketch that crashes later, or a crystal that does not
 // start, does not stop the BOOT button from reaching the ROM bootloader.
 //
-// Losing power while the option bytes are being written (two page erases and
-// the programming, about 50 ms) is the one step that can lose the board: see
-// the README. It happens only when the bits have to change.
+// Do not remove power or press RESET while the option bytes are being written
+// (two page erases and the programming, about 50 ms, only when the bits have to
+// change). It loses the application, and may leave SWD as the only way in, to
+// erase the chip: see the README.
 #include "can_boot.h"
 
 boot_options::Status can_boot_status = boot_options::Status::NotRun;
@@ -17,6 +18,20 @@ boot_options::Status can_boot_status = boot_options::Status::NotRun;
 #ifdef NANO_G431_CAN_BOOT
 
 #include "stm32g4xx_hal.h"
+
+// The PC tests use these constants, so check them here against ST's header.
+static_assert(boot_options::kRdp == FLASH_OPTR_RDP, "RDP");
+static_assert(boot_options::kRdpLevel0 == OB_RDP_LEVEL_0, "RDP level 0");
+static_assert(boot_options::kNBoot0 == FLASH_OPTR_nBOOT0, "nBOOT0");
+static_assert(boot_options::kNBoot1 == FLASH_OPTR_nBOOT1, "nBOOT1");
+static_assert(boot_options::kNSwBoot0 == FLASH_OPTR_nSWBOOT0, "nSWBOOT0");
+static_assert(boot_options::kDefined ==
+                  (FLASH_OPTR_IRHEN | FLASH_OPTR_NRST_MODE | FLASH_OPTR_nBOOT0 | FLASH_OPTR_nSWBOOT0 |
+                   FLASH_OPTR_CCMSRAM_RST | FLASH_OPTR_SRAM_PE | FLASH_OPTR_nBOOT1 | FLASH_OPTR_WWDG_SW |
+                   FLASH_OPTR_IWDG_STDBY | FLASH_OPTR_IWDG_STOP | FLASH_OPTR_IWDG_SW |
+                   FLASH_OPTR_nRST_SHDW | FLASH_OPTR_nRST_STDBY | FLASH_OPTR_nRST_STOP |
+                   FLASH_OPTR_BOR_LEV | FLASH_OPTR_RDP),
+              "defined option bits");
 
 namespace {
 
@@ -91,13 +106,13 @@ struct Chip {
     return flash_idle() && !(FLASH->SR & kErrors);
   }
 
+  // Only the first of the six words: the manual does not say how the reserved
+  // bits of the others are complemented, and a false alarm would block the launch.
+  // The option bytes are not cached (RM0440 5.3.4).
   bool stored(uint32_t want)
   {
-    FLASH->ACR &= ~FLASH_ACR_DCEN;  // read the flash, not the data cache
     const volatile uint32_t *user = reinterpret_cast<const volatile uint32_t *>(kUserOptions);
-    const bool ok = boot_options::stored_ok(user[0], user[1], want);
-    FLASH->ACR |= FLASH_ACR_DCEN;
-    return ok;
+    return boot_options::stored_ok(user[0], user[1], want);
   }
 
   void launch()
@@ -110,10 +125,9 @@ struct Chip {
 
 void startup()
 {
-  // A DFU upload jumps here from the ROM without a reset, at the ROM's clock
-  // and possibly with an interrupt still pending.
+  // A DFU upload starts the application without a reset, so an interrupt may
+  // still be pending. SystemInit has already put the clock back to HSI16.
   __disable_irq();
-  SystemCoreClockUpdate();
   CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
   DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
 

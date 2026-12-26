@@ -115,8 +115,8 @@ empty flash: with nSWBOOT0 at 0 and blank flash it does not reach the bootloader
   before anything in the sketch can crash:
   - **Held for 20 ms:** it sets nSWBOOT0 to 1 and launches the option bytes (OBL_LAUNCH). The chip resets, reads BOOT0
     high from the button, and starts DFU. Setting the option back first, rather than jumping to the ROM, means an
-    interrupted download can be retried with the button. **Keep holding BOOT for a second after RESET**: the write
-    comes first.
+    interrupted download can be retried with the button. **Press RESET once and keep holding BOOT for a second after
+    it**: the write comes first, and a second RESET during it is the case below.
   - **Not held:** it makes nSWBOOT0 0 and nBOOT0 1, if they are not already, and launches them. Both matter: with both at
     0 the chip always starts the bootloader.
   - It writes nothing if the bits are right, and refuses if the option bytes failed to load, RDP is not level 0, nBOOT1
@@ -128,13 +128,21 @@ empty flash: with nSWBOOT0 at 0 and blank flash it does not reach the bootloader
   bootloader: disconnect the bus and try again.
 - **Without that code, or with an application that breaks it, a board with nSWBOOT0 at 0 is reachable only over SWD.**
 
-**Do not remove power while option bytes are being written**, by the startup code or by a programmer. The chip erases
-both option pages and then programs them, 50 ms at most (DS12589: 24.5 ms to erase a page). RM0440 5.4.2 gives what
-loads after a cut in that window: nSWBOOT0 at 1, read protection level 1, and all flash under PCROP. The application is
-lost. BOOT and RESET should still reach the bootloader, and `STM32_Programmer_CLI -c port=USB1 -rdu`, or the same over
-SWD, should erase the chip and make it usable. I cannot promise that from the manual: it does not say how BOOT_LOCK and
-PCROP_RDP load after a cut, and either could prevent it. The startup code writes once when an application first starts
-and twice for each update with the button, never at a normal start. A cut before or after the write is harmless.
+**Do not remove power or press RESET while option bytes are being written**, by the startup code or by a programmer. A reset
+is as bad as a power cut (RM0440 5.3.5). The chip erases both option pages and then programs them, 50 ms at most (DS12589:
+24.5 ms to erase a page). At the next power-up each option word that did not get written loads as a default (RM0440 5.4.2):
+
+- **No word written:** nSWBOOT0 1, read protection level 1, all flash under PCROP. The application is lost. BOOT and RESET
+  should reach the bootloader.
+- **Only the first word written:** nSWBOOT0 as intended and no read protection, but the PCROP word is bad, so all flash may
+  be under PCROP. The application cannot run. If nSWBOOT0 was being cleared, the button does nothing either and **SWD is
+  the only way in**. The manual does not give the order of the words, so this may or may not happen.
+
+Either way SWD should recover the chip, by erasing it: PCROP goes only when read protection drops from level 1 to level 0
+with PCROP_RDP at 1. From level 0, set RDP to level 1 first (`-ob RDP=0xBB`) and remove power once, then
+`-ob PCROP_RDP=1 RDP=0xAA`. `-rdu` alone does nothing at level 0. I have not tried any of this. The startup code writes
+once when an application first starts and twice for each update with the button, never at a normal start. A cut before or
+after the write is harmless.
 
 The button reaches PB8 through D5 (diode) and R15 (1k). R18 (220k) holds PB8 low, weakly enough that D4 works with an
 internal pull-up. D5 keeps D4 from driving PC13.
@@ -168,7 +176,7 @@ on with no firmware running.** So:
 | `nano_g431_can` | USB | **yes, writes option bytes** |
 | `nano_g431_can_swd` | ST-Link | **yes, writes option bytes** |
 
-- Every upload over USB, the first included: hold BOOT, press and release RESET, count to one, release BOOT, then
+- Every upload over USB, the first included: hold BOOT, press and release RESET once, count to one, release BOOT, then
   `pio run -e nano_g431 -t upload`. USB serial cannot start the bootloader.
 - It uses PlatformIO's stock STM32G431CB board. [`variant_nano_g431.h`](firmware/include/variant_nano_g431.h) and
   [`variant.cpp`](firmware/src/variant.cpp) number the pins as on the silkscreen, because the stock numbers are the chip's
@@ -193,14 +201,18 @@ In this order, so that a mistake can be undone over SWD. No carrier and no motor
 3. Upload `nano_g431` over USB, and check that it starts by itself afterwards.
 4. Over SWD, write `-ob nSWBOOT0=0 nBOOT0=1`, reset, read it back, and write `nSWBOOT0=1` again. That tries the option write
    without my code.
-5. Flash `nano_g431_can_swd`, and leave the power on for a few seconds. `o` must show nSWBOOT0 0, nBOOT0 1 and the rest
-   as in step 1. Reset ten times: it must say "nothing to change" each time.
-6. Hold BOOT through RESET for a second. DFU must appear, and `pio run -e nano_g431_can -t upload` must end in the running
-   application with nSWBOOT0 at 0.
-7. Repeat steps 5 and 6 with 10k from D4 to 3V3, in place of a transceiver.
+5. Flash `nano_g431_can_swd`, and touch neither power nor RESET for a few seconds. `o` must show nSWBOOT0 0 and nBOOT0 1.
+   Run `-ob displ` again and compare RDP, BOR, the PCROP and WRP start and end, PCROP_RDP and BOOT_LOCK with step 1 by name:
+   reserved bits in the raw words may turn to 1 at the first write (RM0440 5.4.1). Then reset ten times, a second or more
+   apart: it must say "nothing to change" each time.
+6. Hold BOOT, press RESET once and hold on for a second. DFU must appear, and
+   `pio run -e nano_g431_can -t upload` must end in the running application with nSWBOOT0 at 0.
+7. Fit 10k from D4 to 3V3, in place of a transceiver, and repeat the ten resets and step 6. Then try the case of a new
+   chip: write `-ob nSWBOOT0=1` over SWD and reset. DFU must appear without the button, and the same upload must end in
+   the running application with nSWBOOT0 at 0.
 8. Only then use a carrier: first with CAN, then with motor power, by the rules above.
 
-Cutting power during the write is a test for a chip I can afford to lose.
+Cutting power or pressing RESET during the write is a test for a chip I can afford to lose.
 
 ## Chip notes
 

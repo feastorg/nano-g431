@@ -32,8 +32,9 @@ struct PowerCut {};
 struct Reset {};
 
 struct Chip {
-  uint32_t flash;          // what is stored
-  bool torn = false;       // power was lost between the erase and the end of programming
+  uint32_t flash;          // the first option word, as stored
+  bool user_ok = true;     // that word and its complement match
+  bool rest_ok = true;     // so do the PCROP, WRP and SEC words
   uint32_t loaded;         // what the chip loaded at its last option load
   bool lock = false;
   bool button_held = false;
@@ -52,11 +53,13 @@ struct Chip {
     }
   }
 
-  // Power-on: a torn write loads as all ones, BOR 0, RDP level 1 (RM0440 5.4.2).
-  void power_on() { loaded = torn ? 0xFFFFF8FF : flash; }
+  // Each word is checked by itself (RM0440 5.4.2). A bad first word loads as all
+  // ones, BOR 0 and RDP level 1; a bad PCROP word protects all flash.
+  void power_on() { loaded = user_ok ? flash : 0xFFFFF8FF; }
+  bool application_runs() const { return user_ok && rest_ok; }
 
   uint32_t optr() { return loaded; }
-  bool optverr() { return torn; }
+  bool optverr() { return !user_ok || !rest_ok; }
   bool boot_lock() { return lock; }
   bool button() { return button_held; }
   bool program(uint32_t want)
@@ -69,14 +72,16 @@ struct Chip {
     if (write_lost) {
       return true;
     }
-    torn = true;
-    at_step();  // 2: during it
+    user_ok = rest_ok = false;
+    at_step();  // 2: erased, no word programmed
     flash = want;
-    torn = false;
-    at_step();  // 3: after it, before the launch
+    user_ok = true;
+    at_step();  // 3: only the first word programmed; the manual gives no order
+    rest_ok = true;
+    at_step();  // 4: after it, before the launch
     return true;
   }
-  bool stored(uint32_t want) { return !torn && stored_ok(flash, ~flash, want); }
+  bool stored(uint32_t want) { return user_ok && stored_ok(flash, ~flash, want); }
   void launch()
   {
     loaded = flash;
@@ -205,13 +210,14 @@ void test_update_cycle_with_can()
   TEST_ASSERT_TRUE(settle(chip, true) == Boots::Rom);  // interrupted update: still the ROM
 }
 
-// Cut power at each step of both writes. Afterwards the BOOT button must reach
-// the ROM without SWD. The cut during the write also costs the application.
+// Cut power, or reset, at each step of both writes. Before and after the write
+// nothing is lost. During it the application is, and the button may be too: the
+// last case asserts that, so that nobody reads this as safe.
 void test_power_cuts()
 {
   for (uint32_t start : {kFollowPin, kRunApp}) {
     for (bool button : {false, true}) {
-      for (int cut = 1; cut <= 3; cut++) {
+      for (int cut = 1; cut <= 4; cut++) {
         Chip chip(start);
         chip.button_held = button;
         chip.cut_at = cut;
@@ -226,15 +232,19 @@ void test_power_cuts()
         chip.cut_at = 0;
         chip.power_on();
 
-        if (was_cut && cut == 2) {
-          // Loads read-protected: the application is lost, and the startup code
-          // must not write those values back. That the ROM is still reachable
-          // assumes BOOT_LOCK loads as 0, which the manual does not say.
+        if (was_cut && (cut == 2 || cut == 3)) {
+          TEST_ASSERT_FALSE(chip.application_runs());
+          // If any of it does run, it must not write the defaults back.
           TEST_ASSERT_TRUE(run(chip) == Status::Refused);
           TEST_ASSERT_EQUAL(1, chip.writes);
-          TEST_ASSERT_TRUE(boots(chip.loaded, false, true) == Boots::Rom);
+          // The button reaches the ROM (if BOOT_LOCK loads as 0, which the manual
+          // does not say), except when nSWBOOT0 0 is all that was stored: SWD only.
+          const bool swd_only = cut == 3 && !button;
+          TEST_ASSERT_TRUE(boots(chip.loaded, false, true) ==
+                           (swd_only ? Boots::Application : Boots::Rom));
           continue;
         }
+        TEST_ASSERT_TRUE(chip.application_runs());
         chip.button_held = true;
         TEST_ASSERT_TRUE(settle(chip, false) == Boots::Rom);
         chip.power_on();
